@@ -8,13 +8,9 @@ Open [`index.html`](index.html) directly in a modern browser. It has no build st
 
 Use **Space** to pause or resume and **F** to toggle fullscreen. The on-screen buttons provide the same controls.
 
-## Publish to GitHub Pages
+## Publish to a website
 
-Pushes to the `webversion` branch automatically publish `index.html` through the GitHub Actions workflow in `.github/workflows/pages.yml`.
-
-In the repository's **Settings > Pages**, set **Source** to **GitHub Actions**. The live site will be available at:
-
-<https://brinchbrinch.github.io/OldSchoolDemo/>.
+The ready-to-upload website is in [`dist`](dist). Upload the contents of that folder to any static web host. The folder contains only `index.html` and has no build dependencies.
 
 ## Run the Windows app
 

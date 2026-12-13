@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050508">
+  <meta name="description" content="A browser-based old-school demo with C64 colors, a rotating cube, starfield and scrolling text.">
+  <title>OldSchoolDemo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #050508;
+      color: #fff;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #050508;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .toolbar {
+      position: fixed;
+      z-index: 1;
+      top: max(16px, env(safe-area-inset-top));
+      right: max(16px, env(safe-area-inset-right));
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      opacity: .35;
+      transition: opacity .2s ease;
+    }
+
+    .toolbar:hover, .toolbar:focus-within { opacity: 1; }
+
+    .toolbar button {
+      min-width: 88px;
+      padding: 9px 13px;
+      border: 1px solid #ffffff55;
+      border-radius: 4px;
+      background: #111a;
+      color: #fff;
+      font: inherit;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+    }
+
+    .toolbar button:hover { background: #333c; }
+
+    .hint {
+      position: fixed;
+      right: 16px;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      color: #ffffff99;
+      font-size: 12px;
+      text-shadow: 0 1px 3px #000;
+      pointer-events: none;
+    }
+
+    @media (max-width: 560px) {
+      .toolbar { opacity: .8; }
+      .hint { left: 12px; right: auto; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="demo" aria-label="Animated old-school demo"></canvas>
+  <div class="toolbar" aria-label="Demo controls">
+    <button id="pause" type="button" aria-pressed="false">Pause</button>
+    <button id="fullscreen" type="button">Fullscreen</button>
+  </div>
+  <div class="hint">Space: pause · F: fullscreen</div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const canvas = document.getElementById("demo");
+      const context = canvas.getContext("2d");
+      const pauseButton = document.getElementById("pause");
+      const fullscreenButton = document.getElementById("fullscreen");
+      const palette = [
+        "#ffffff", "#880000", "#aaffee", "#cc44cc", "#00cc55",
+        "#0000aa", "#eeee77", "#dd8855", "#664400", "#ff7777",
+        "#333333", "#777777", "#aaff66", "#0088ff", "#bbbbbb"
+      ];
+      const stars = Array.from({ length: 50 }, () => ({ x: Math.random(), y: Math.random() }));
+      const cubeEdges = [
+        [0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6],
+        [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]
+      ];
+      const scrollText = "THIS IS A SIMPLE SCROLLER TEXT IN MY NEWEST DEMO TO SEE IF I CAN CREATE SOME OLDSCHOOL EFFECTS IN WINDOWS";
+
+      let width = 0;
+      let height = 0;
+      let pixelRatio = 1;
+      let lastTime = 0;
+      let elapsed = 0;
+      let angleX = 0;
+      let angleY = 0;
+      let angleZ = 0;
+      let scrollOffset = 0;
+      let scrollPhase = 0;
+      let paused = false;
+
+      function resize() {
+        pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.round(width * pixelRatio);
+        canvas.height = Math.round(height * pixelRatio);
+        context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      }
+
+      function rotate(point, ax, ay, az) {
+        const cosX = Math.cos(ax), sinX = Math.sin(ax);
+        const y1 = point.y * cosX - point.z * sinX;
+        const z1 = point.y * sinX + point.z * cosX;
+        const cosY = Math.cos(ay), sinY = Math.sin(ay);
+        const x2 = point.x * cosY + z1 * sinY;
+        const z2 = -point.x * sinY + z1 * cosY;
+        const cosZ = Math.cos(az), sinZ = Math.sin(az);
+        return {
+          x: x2 * cosZ - y1 * sinZ,
+          y: x2 * sinZ + y1 * cosZ,
+          z: z2
+        };
+      }
+
+      function project(point, perspective, zOffset) {
+        const scale = perspective / (perspective + point.z + zOffset);
+        return { x: width / 2 + point.x * scale, y: height / 2 + point.y * scale };
+      }
+
+      function renderStarfield() {
+        const zoom = 1 + .2 * Math.sin(angleZ * Math.PI / 180 * .6);
+        const side = 900 * zoom;
+        const half = side / 2;
+        const ax = angleX * Math.PI / 180;
+        const ay = angleY * Math.PI / 180;
+        const az = angleZ * Math.PI / 180;
+        const perspective = Math.max(300, side * 2);
+        context.fillStyle = "#fff";
+
+        for (const star of stars) {
+          const point = rotate({ x: -half + star.x * side, y: -half + star.y * side, z: half }, ax, ay, az);
+          const screen = project(point, perspective, 800);
+          if (screen.x >= -100 && screen.x <= width + 100 && screen.y >= -100 && screen.y <= height + 100) {
+            context.fillRect(screen.x - 1, screen.y - 1, 2, 2);
+          }
+        }
+      }
+
+      function renderRasterBars() {
+        const time = elapsed * 5;
+        for (let i = 0; i < 10; i++) {
+          const y = Math.sin(time + i) * 40 + 200 + i * 30;
+          const gradient = context.createLinearGradient(0, y, width, y);
+          gradient.addColorStop(0, palette[i % palette.length]);
+          gradient.addColorStop(1, palette[(i + 4) % palette.length]);
+          context.fillStyle = gradient;
+          context.fillRect(0, y, width, 30);
+        }
+      }
+
+      function renderCube() {
+        const zoom = 1 + .2 * Math.sin(angleZ * Math.PI / 180 * .6);
+        const side = 900 * zoom;
+        const half = side / 2;
+        const vertices = [
+          [-half, -half, -half], [half, -half, -half], [half, half, -half], [-half, half, -half],
+          [-half, -half, half], [half, -half, half], [half, half, half], [-half, half, half]
+        ];
+        const ax = angleX * Math.PI / 180;
+        const ay = angleY * Math.PI / 180;
+        const az = angleZ * Math.PI / 180;
+        const perspective = Math.max(300, side * 2);
+        const projected = vertices.map(([x, y, z]) => project(rotate({ x, y, z }, ax, ay, az), perspective, 800));
+
+        const time = elapsed * 1000 / 800;
+        cubeEdges.forEach(([a, b], index) => {
+          const firstIndex = ((index + Math.floor(time % palette.length)) % palette.length + palette.length) % palette.length;
+          const first = paletteColor(palette[firstIndex]);
+          const second = paletteColor(palette[(firstIndex + 4) % palette.length]);
+          const fade = (Math.sin(time + index) + 1) / 2;
+          context.strokeStyle = `rgb(${mix(first[0], second[0], fade)}, ${mix(first[1], second[1], fade)}, ${mix(first[2], second[2], fade)})`;
+          context.lineWidth = 2;
+          context.beginPath();
+          context.moveTo(projected[a].x, projected[a].y);
+          context.lineTo(projected[b].x, projected[b].y);
+          context.stroke();
+        });
+
+        context.beginPath();
+        for (const [index, point] of [4, 5, 6, 7].map((vertexIndex, index) => [index, projected[vertexIndex]])) {
+          if (index === 0) context.moveTo(point.x, point.y);
+          else context.lineTo(point.x, point.y);
+        }
+        context.closePath();
+        context.fillStyle = "rgba(0, 255, 0, 0.157)";
+        context.fill();
+        context.strokeStyle = "rgba(0, 0, 0, 0.47)";
+        context.lineWidth = 1;
+        context.stroke();
+      }
+
+      function renderScroller() {
+        const fontSize = Math.min(136, Math.max(30, width * .11));
+        context.font = `bold ${fontSize}px Consolas, "Courier New", monospace`;
+        context.textBaseline = "top";
+        const textWidth = Math.max(1, context.measureText(scrollText).width);
+        const textHeight = fontSize * 1.2;
+        const x = width - (scrollOffset % (textWidth + width));
+        const topAnchor = height / 4 - textHeight / 2;
+        const centerAnchor = height / 2 - textHeight / 2;
+        const smoothness = (Math.sin(scrollPhase) + 1) / 2;
+        const y = centerAnchor + (topAnchor - centerAnchor) * smoothness;
+
+        context.lineJoin = "round";
+        context.lineWidth = Math.max(1, fontSize * .06);
+        context.strokeStyle = "#000";
+        context.fillStyle = "rgba(0, 255, 255, 0.2)";
+        for (const textX of [x, x + textWidth]) {
+          context.strokeText(scrollText, textX, y);
+          context.fillText(scrollText, textX, y);
+        }
+      }
+
+      function paletteColor(hex) {
+        return [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
+      }
+
+      function mix(start, end, amount) {
+        return Math.round(start * (1 - amount) + end * amount);
+      }
+
+      function frame(timestamp) {
+        if (!paused) {
+          const deltaTime = lastTime ? Math.min((timestamp - lastTime) / 1000, .05) : 1 / 60;
+          elapsed += deltaTime;
+          angleX += 1.2 * deltaTime * 60;
+          angleY += .8 * deltaTime * 60;
+          angleZ += 2 * deltaTime * 60;
+          scrollOffset += 320 * deltaTime;
+          scrollPhase += 1.6 * deltaTime;
+        }
+        lastTime = timestamp;
+
+        context.clearRect(0, 0, width, height);
+        context.fillStyle = "#000";
+        context.fillRect(0, 0, width, height);
+        renderStarfield();
+        renderRasterBars();
+        renderCube();
+        renderScroller();
+        window.requestAnimationFrame(frame);
+      }
+
+      function setPaused(value) {
+        paused = value;
+        pauseButton.textContent = paused ? "Resume" : "Pause";
+        pauseButton.setAttribute("aria-pressed", String(paused));
+        lastTime = 0;
+      }
+
+      pauseButton.addEventListener("click", () => setPaused(!paused));
+      fullscreenButton.addEventListener("click", async () => {
+        try {
+          if (document.fullscreenElement) await document.exitFullscreen();
+          else await document.documentElement.requestFullscreen();
+        } catch (error) {
+          console.error("Could not change fullscreen mode:", error);
+        }
+      });
+      document.addEventListener("fullscreenchange", () => {
+        fullscreenButton.textContent = document.fullscreenElement ? "Exit fullscreen" : "Fullscreen";
+        resize();
+      });
+      document.addEventListener("keydown", event => {
+        if (event.code === "Space" && !event.repeat) {
+          event.preventDefault();
+          setPaused(!paused);
+        } else if (event.key.toLowerCase() === "f" && !event.repeat) {
+          fullscreenButton.click();
+        }
+      });
+      window.addEventListener("resize", resize);
+      resize();
+      window.requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
